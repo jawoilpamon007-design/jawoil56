@@ -1,6 +1,6 @@
 <!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"><title>กุ้งแม่น้ำย่าง Tycoon</title>
 <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600&display=swap" rel="stylesheet">
-<style> 
+<style>
 :root{--bg:#10142b;--ac:#ffb703;color-scheme:dark}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;touch-action:none}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);font-family:Kanit,system-ui,sans-serif;color:#fff}
@@ -52,6 +52,33 @@ body{line-height:1.5}
 <div id="jy"><div id="kn"></div></div>
 <div id="bar"></div>
 <div id="pn"></div><div id="md"><div id="mc"></div></div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+/* Multiplayer shim: ทำให้ claude.use('room') ใช้ได้บน GitHub Pages ด้วย PeerJS (ไม่ต้องมีเซิร์ฟเวอร์) */
+(function(){
+if(window.claude&&window.claude.use)return;
+var HOST='kayaks-tycoon-lobby-v1',cbs=[],peers=[],me=null,myId=null,mine={},conns={},seen={},isHost=false,hostConn=null,dirty=false,started=false;
+function emit(){var list=peers.map(function(p){return{peer:p.peer,presence:p.presence,isMe:p.peer===myId,kind:'user'}});room.peers=list;cbs.forEach(function(f){try{f({peers:list})}catch(e){}})}
+function hostSnap(){var now=Date.now(),l=[];for(var k in seen){if(now-seen[k].t>6000){delete seen[k];continue}l.push({peer:k,presence:seen[k].p})}return l}
+function hostPush(){if(!isHost||!dirty)return;dirty=false;var l=hostSnap();peers=l;emit();for(var k in conns){try{if(conns[k].open)conns[k].send({t:'peers',l:l})}catch(e){}}}
+function startHost(p){isHost=true;myId=p.id;seen[myId]={p:mine,t:Date.now()};dirty=true;
+ p.on('connection',function(c){conns[c.peer]=c;c.on('data',function(d){if(d&&d.t=='p'&&d.p&&typeof d.p=='object'){seen[c.peer]={p:d.p,t:Date.now()};dirty=true}});
+  c.on('close',function(){delete conns[c.peer];delete seen[c.peer];dirty=true});c.on('error',function(){})});
+ setInterval(function(){if(seen[myId])seen[myId].t=Date.now();dirty=true;hostPush()},150)}
+function startClient(p){isHost=false;myId=p.id;var c=p.connect(HOST,{reliable:false});hostConn=c;
+ c.on('open',function(){try{c.send({t:'p',p:mine})}catch(e){}});
+ c.on('data',function(d){if(d&&d.t=='peers'&&Array.isArray(d.l)){peers=d.l;emit()}});
+ var retry=function(){hostConn=null;peers=[];emit();try{p.destroy()}catch(e){}setTimeout(init,500+Math.random()*2500)};
+ c.on('close',retry);c.on('error',retry);
+ setTimeout(function(){if(!c.open)retry()},9000)}
+function init(){if(!window.Peer)return;
+ var p;try{p=new Peer(HOST)}catch(e){return}me=p;
+ p.on('open',function(){startHost(p)});
+ p.on('error',function(e){if(e&&e.type=='unavailable-id'){try{p.destroy()}catch(x){}var q=new Peer();me=q;q.on('open',function(){startClient(q)});q.on('error',function(){setTimeout(init,3000)})}else if(e&&e.type=='network'||e&&e.type=='server-error'||e&&e.type=='socket-error'){setTimeout(init,4000)}})}
+var room={peers:[],presence:function(o){mine=o;if(isHost){seen[myId]={p:o,t:Date.now()};dirty=true}else if(hostConn&&hostConn.open){try{hostConn.send({t:'p',p:o})}catch(e){}}},onPeers:function(f){cbs.push(f)}};
+window.claude={use:async function(n){if(n=='room'){if(!started){started=true;init()}return room}return null}};
+})();
+</script>
 <script>
 const $=i=>document.getElementById(i),cv=$('c'),g=cv.getContext('2d'),M=Math,R=M.random,cl=(v,a,b)=>M.max(a,M.min(b,v)),hy=M.hypot,fm=n=>Math.round(n).toLocaleString('th-TH');
 {const _f=g.fillText.bind(g),_s=g.strokeText.bind(g),fix=(fn,s,x,y,mw)=>{if(g.textAlign!='center')return mw?fn(s,x,y,mw):fn(s,x,y);g.textAlign='left';let w=g.measureText(s).width;if(mw&&w>mw)w=mw;mw?fn(s,x-w/2,y,mw):fn(s,x-w/2,y);g.textAlign='center'};g.fillText=(s,x,y,mw)=>fix(_f,s,x,y,mw);g.strokeText=(s,x,y,mw)=>fix(_s,s,x,y,mw)}
