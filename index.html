@@ -54,29 +54,76 @@ body{line-height:1.5}
 <div id="pn"></div><div id="md"><div id="mc"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
-/* Multiplayer shim: ทำให้ claude.use('room') ใช้ได้บน GitHub Pages ด้วย PeerJS (ไม่ต้องมีเซิร์ฟเวอร์) */
 (function(){
+window.CL=false;window.SK='kt2';
 if(window.claude&&window.claude.use)return;
-var HOST='kayaks-tycoon-lobby-v1',cbs=[],peers=[],me=null,myId=null,mine={},conns={},seen={},isHost=false,hostConn=null,dirty=false,started=false;
+var PFX='kayaks-tycoon-v2-',CH='ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+var cbs=[],mcbs=[],scbs=[],peers=[],myId=null,mine={},conns={},seen={},isHost=false,hostConn=null,dirty=false,peer=null,code='',tries=0,joined=false,wasClient=false,hostTimer=null,gen=0,resolveRoom;
+var roomP=new Promise(function(r){resolveRoom=r});
+function newCode(){var s='';for(var i=0;i<5;i++)s+=CH.charAt(Math.floor(Math.random()*CH.length));return s}
+function status(s,x){scbs.forEach(function(f){try{f(s,x)}catch(e){}})}
 function emit(){var list=peers.map(function(p){return{peer:p.peer,presence:p.presence,isMe:p.peer===myId,kind:'user'}});room.peers=list;cbs.forEach(function(f){try{f({peers:list})}catch(e){}})}
-function hostSnap(){var now=Date.now(),l=[];for(var k in seen){if(now-seen[k].t>6000){delete seen[k];continue}l.push({peer:k,presence:seen[k].p})}return l}
-function hostPush(){if(!isHost||!dirty)return;dirty=false;var l=hostSnap();peers=l;emit();for(var k in conns){try{if(conns[k].open)conns[k].send({t:'peers',l:l})}catch(e){}}}
-function startHost(p){isHost=true;myId=p.id;seen[myId]={p:mine,t:Date.now()};dirty=true;
- p.on('connection',function(c){conns[c.peer]=c;c.on('data',function(d){if(d&&d.t=='p'&&d.p&&typeof d.p=='object'){seen[c.peer]={p:d.p,t:Date.now()};dirty=true}});
+function hostSnap(){var now=Date.now(),l=[];for(var k in seen){if(k!==myId&&now-seen[k].t>6000){delete seen[k];continue}l.push({peer:k,presence:seen[k].p})}return l}
+function teardown(){clearInterval(hostTimer);for(var k in conns){try{conns[k].close()}catch(e){}}try{if(hostConn)hostConn.close()}catch(e){}try{if(peer)peer.destroy()}catch(e){}peer=null;hostConn=null;conns={};seen={};isHost=false}
+function setRole(h){window.CL=!h;if(!h)wasClient=true;if(window.coRole)try{window.coRole(h)}catch(e){}}
+function boot(mode){
+ var g=++gen;teardown();
+ if(mode=='join'){client(g,mode);return}
+ var p;try{p=new Peer(PFX+code)}catch(e){status('error');return}
+ peer=p;
+ p.on('open',function(){if(g!==gen)return;becomeHost(p,g)});
+ p.on('error',function(e){if(g!==gen)return;var t=e&&e.type;
+  if(t=='unavailable-id'){try{p.destroy()}catch(x){}
+   if(mode=='create'){if(++tries>6){status('error');return}code=newCode();boot('create')}
+   else client(g,mode)}
+  else if(t=='network'||t=='server-error'||t=='socket-error'||t=='socket-closed'){status('retry');setTimeout(function(){if(g===gen)boot(mode)},3500)}});
+}
+function becomeHost(p,g){
+ isHost=true;myId=p.id;setRole(true);if(wasClient)window.SK='kt2r';joined=true;
+ seen[myId]={p:mine,t:Date.now()};dirty=true;
+ p.on('connection',function(c){conns[c.peer]=c;
+  c.on('data',function(d){if(!d)return;
+   if(d.t=='p'&&d.p&&typeof d.p=='object'){seen[c.peer]={p:d.p,t:Date.now()};dirty=true}
+   else if(d.t=='m'){mcbs.forEach(function(f){try{f(c.peer,d.m)}catch(e){}})}});
   c.on('close',function(){delete conns[c.peer];delete seen[c.peer];dirty=true});c.on('error',function(){})});
- setInterval(function(){if(seen[myId])seen[myId].t=Date.now();dirty=true;hostPush()},150)}
-function startClient(p){isHost=false;myId=p.id;var c=p.connect(HOST,{reliable:false});hostConn=c;
- c.on('open',function(){try{c.send({t:'p',p:mine})}catch(e){}});
- c.on('data',function(d){if(d&&d.t=='peers'&&Array.isArray(d.l)){peers=d.l;emit()}});
- var retry=function(){hostConn=null;peers=[];emit();try{p.destroy()}catch(e){}setTimeout(init,500+Math.random()*2500)};
- c.on('close',retry);c.on('error',retry);
- setTimeout(function(){if(!c.open)retry()},9000)}
-function init(){if(!window.Peer)return;
- var p;try{p=new Peer(HOST)}catch(e){return}me=p;
- p.on('open',function(){startHost(p)});
- p.on('error',function(e){if(e&&e.type=='unavailable-id'){try{p.destroy()}catch(x){}var q=new Peer();me=q;q.on('open',function(){startClient(q)});q.on('error',function(){setTimeout(init,3000)})}else if(e&&e.type=='network'||e&&e.type=='server-error'||e&&e.type=='socket-error'){setTimeout(init,4000)}})}
-var room={peers:[],presence:function(o){mine=o;if(isHost){seen[myId]={p:o,t:Date.now()};dirty=true}else if(hostConn&&hostConn.open){try{hostConn.send({t:'p',p:o})}catch(e){}}},onPeers:function(f){cbs.push(f)}};
-window.claude={use:async function(n){if(n=='room'){if(!started){started=true;init()}return room}return null}};
+ clearInterval(hostTimer);
+ hostTimer=setInterval(function(){if(g!==gen)return;if(seen[myId])seen[myId].t=Date.now();var l=hostSnap();peers=l;emit();for(var k in conns){var c=conns[k];try{if(c.open)c.send({t:'peers',l:l})}catch(e){}}},150);
+ status('hosting',code);
+}
+function lostConn(mode,wasOk){
+ if(mode=='join'&&!joined&&!wasOk){status('timeout');teardown();gen++;return}
+ peers=[];emit();status('reconnect');var g=gen;
+ setTimeout(function(){if(g===gen)boot('auto')},500+Math.random()*2500);
+}
+function client(g,mode){
+ var q;try{q=new Peer()}catch(e){status('error');return}
+ peer=q;
+ q.on('open',function(){if(g!==gen)return;myId=q.id;
+  var c=q.connect(PFX+code,{serialization:'json',reliable:true});hostConn=c;var ok=false;
+  var lost=function(){if(g!==gen)return;lostConn(mode,ok)};
+  c.on('open',function(){if(g!==gen)return;ok=true;isHost=false;setRole(false);try{c.send({t:'p',p:mine})}catch(e){}joined=true;status('joined',code)});
+  c.on('data',function(d){if(g!==gen||!d)return;
+   if(d.t=='peers'&&Array.isArray(d.l)){peers=d.l;emit()}
+   else if(d.t=='b'){mcbs.forEach(function(f){try{f(null,d.m)}catch(e){}})}});
+  c.on('close',lost);c.on('error',lost);
+  setTimeout(function(){if(g===gen&&!ok)lostConn(mode,false)},9000)});
+ q.on('error',function(e){if(g!==gen)return;var t=e&&e.type;
+  if(t=='peer-unavailable'){if(mode=='join'&&!joined){status('notfound');teardown();gen++}else lostConn('auto',false)}
+  else lostConn(mode,false)});
+}
+var room={peers:[],
+ presence:function(o){mine=o;if(isHost&&myId){seen[myId]={p:o,t:Date.now()};dirty=true}else if(hostConn&&hostConn.open){try{hostConn.send({t:'p',p:o})}catch(e){}}},
+ onPeers:function(f){cbs.push(f)},onMsg:function(f){mcbs.push(f)},onStatus:function(f){scbs.push(f)},
+ send:function(m){if(!isHost&&hostConn&&hostConn.open){try{hostConn.send({t:'m',m:m})}catch(e){}}},
+ bcast:function(m){if(!isHost)return;for(var k in conns){var c=conns[k];try{if(c.open&&(!c.dataChannel||c.dataChannel.bufferedAmount<131072))c.send({t:'b',m:m})}catch(e){}}},
+ isHost:function(){return isHost},code:function(){return code}};
+window.coRoom=room;
+window.coStart=function(mode,cd,nick){
+ if(!window.Peer){status('nopeer');return}
+ code=cd;window.NICK=nick;tries=0;joined=false;wasClient=false;window.SK='kt2';resolveRoom(room);
+ status('connecting');boot(mode);
+};
+window.claude={use:function(n){return n=='room'?roomP:Promise.resolve(null)}};
 })();
 </script>
 <script>
@@ -121,7 +168,7 @@ function pickL(l){const i=LT.indexOf(l);if(i<0)return;LT.splice(i,1);const n=M.r
 const RC=[[14,330,314],[372,468,274],[472,530,274],[534,666,268],[742,838,274],[1444,1616,314],[1608,1702,274],[1700,1832,268]];const blk=o=>{for(const[a,b,y]of RC)if(o.x>a&&o.x<b&&o.y<y)o.y=y};
 function sepr(){for(const c of C)if(c.s!='eat')blk(c);const a=[...C.filter(c=>c.s!='eat'),...SO];for(let i=0;i<a.length;i++)for(let j=i+1;j<a.length;j++){const p=a[i],q=a[j],dx=q.x-p.x,dy=(q.y-p.y)*2,d=hy(dx,dy);if(d<14&&d>.01){const k=(14-d)/d*.25;p.x-=dx*k;p.y-=dy*k*.5;q.x+=dx*k;q.y+=dy*k*.5}}}
 const AB={fish:{y:190,v:()=>S.lvl>=25,m:'ต้องมี ฿8,000 หรือถังปลาเต็มแล้ว',l:()=>S.fk?'จับปลา':'เปิดร้านปลา ฿8,000',ok:()=>S.fk?S.fr<fcap():S.cash>=8000,go:()=>{if(S.fk){S.fr++;addXp(2);sfx('fish');pt(1510,250,'#bfe9ff',5)}else{S.cash-=8000;S.fk=1;S.fr=2;toast('เปิดร้านปลาย่างแล้ว!');sfx('lvl')}}},fgrill:{y:150,v:()=>S.fk,m:'ไม่มีปลาดิบ หรือเตาเต็ม',l:()=>'ย่างปลา',ok:()=>S.fr>0&&S.fc<fcg(),go:()=>{S.fr--;S.fc++;S.st.cogs+=12;addXp(3);sfx('buy');pt(1655,222,'#ccc',5)}},fsell:{y:140,v:()=>S.fk,m:'ยังไม่มีลูกค้าหน้าเคาน์เตอร์ปลา หรือไม่มีปลาย่าง',l:()=>'ขายปลาย่าง ฿'+fm(ffp()),ok:()=>{const f=FQ[0];return f&&S.fc>0&&hy(f.x-fqx(0),f.y-fqy)<20},go:()=>serveF()},lotto:{y:118,v:()=>S.lot&&S.lot.open,m:'',l:()=>'ซื้อล็อตเตอรี่',ok:()=>1,go:()=>lotUI()},deliv:{y:100,v:()=>OR.length>0,m:'กุ้งย่างสุกไม่พอสำหรับออเดอร์',l:()=>OR.length?'ส่งของ '+OR[0].n+' ตัว → '+OR[0].d:'',ok:()=>OR.length&&S.cooked>=OR[0].n,go:()=>delv(OR[0])},taco:{y:200,v:()=>1,m:'ต้องมี ฿15,000 หรือเป็นเจ้าของแล้ว',l:()=>S.own.t?'ทาโกะยากิ (ร้านของคุณ)':'ซื้อทาโกะยากิ ฿15,000',ok:()=>!S.own.t&&S.cash>=15000,go:()=>{S.cash-=15000;S.own.t=1;toast('ซื้อร้านทาโกะยากิแล้ว ได้รายได้ทุกวัน');sfx('lvl')}},yaki:{y:200,v:()=>1,m:'ต้องมี ฿25,000 หรือเป็นเจ้าของแล้ว',l:()=>S.own.y?'ยากิโทริ (ร้านของคุณ)':'ซื้อยากิโทริ ฿25,000',ok:()=>!S.own.y&&S.cash>=25000,go:()=>{S.cash-=25000;S.own.y=1;toast('ซื้อร้านยากิโทริแล้ว ได้รายได้ทุกวัน');sfx('lvl')}},pond:{y:196,m:'คลังกุ้งเต็มแล้ว',l:()=>'ตกกุ้ง',ok:()=>S.raw<capR(),go:()=>{S.raw++;inc('fish',1);S.tc.fish++;addXp(1);fx(110+R()*80,285,'+1');sfx('fish');pt(130+R()*60,292,'#bfe9ff',5);O.wk='f'}},grill:{y:150,m:'ไม่มีกุ้งดิบ หรือเตาเต็ม',l:()=>'ย่างกุ้ง',ok:()=>S.raw>0&&S.cooked<capC(),go:()=>{S.raw--;S.cooked++;S.tc.grill++;S.st.cogs+=10+M.floor(S.up.pond*.6);addXp(2);sfx('buy');pt(P.grill.x,P.grill.y-44,'#ccc',5)}},counter:{y:140,m:'ยังไม่มีลูกค้าหน้าเคาน์เตอร์ หรือกุ้งสุกหมด',l:()=>'ขายกุ้งย่าง ฿'+fp(),ok:()=>{const f=Q[0];return f&&S.cooked>0&&hy(f.x-qx(0),f.y-qy)<20},go:()=>serve()},drink:{y:190,m:'ยังไม่มีลูกค้าสั่งน้ำ',l:()=>'ขายน้ำเย็น ฿'+dp(),ok:()=>{const f=D[0];return f&&hy(f.x-dqx(0),f.y-dqy)<20},go:()=>{const fd=D.shift();S.st.drinks++;S.tot.drinks++;inc('drink',1);addXp(3);cashIn(M.round(dp()*bm()),fd.x,fd.y-40);fd.s='out';fd.cr='cup'}}};
-const ab={};{const h=document.createElement('div');h.id='act';document.body.appendChild(h);for(const k in AB){const b=document.createElement('button');b.onpointerdown=e=>{e.stopPropagation();aud();if(lockAB(k))return;if(!nr(k)){O.tx=P[k].x;O.ty=cl(k=='pond'?326:P[k].y+16,276,334);camF=0;return}if(AB[k].ok())AB[k].go();else toast(AB[k].m)};h.appendChild(b);ab[k]=b}}
+const ab={};{const h=document.createElement('div');h.id='act';document.body.appendChild(h);for(const k in AB){const b=document.createElement('button');b.onpointerdown=e=>{e.stopPropagation();aud();if(lockAB(k))return;if(!nr(k)){O.tx=P[k].x;O.ty=cl(k=='pond'?326:P[k].y+16,276,334);camF=0;return}if(AB[k].ok()){if(window.CL)coAct(k);else AB[k].go()}else toast(AB[k].m)};h.appendChild(b);ab[k]=b}}
 function acts(){for(const k in AB){const b=ab[k],sx=(P[k].x-cam)*sc,sy=(AB[k].y+oy)*sc;b.style.display=!S.closed&&!S.over&&!lockAB(k)&&(!AB[k].v||AB[k].v())&&sx>-80&&sx<innerWidth+80?'block':'none';b.className=nr(k)&&AB[k].ok()?'on':'';b.textContent=AB[k].l();const bw=b.offsetWidth/2+6;b.style.left=cl(sx,bw,innerWidth-bw)+'px';b.style.top=sy+'px'}const RS=[];for(const k of Object.keys(AB).sort((a,b)=>P[a].x-P[b].x)){const b=ab[k];if(b.style.display=='none')continue;const w=b.offsetWidth+6,h=b.offsetHeight+4,x=parseFloat(b.style.left);let y=parseFloat(b.style.top);for(let n=0;n<4;n++){const o=RS.find(r=>M.abs(r.x-x)<(r.w+w)/2&&y>r.y-r.h&&r.y>y-h);if(!o)break;y=o.y-o.h}b.style.top=y+'px';RS.push({x,y,w,h})}}
 const O={x:300,y:318,f:1,w:0,mv:0,tx:null,ty:null,wk:0};
 const MU=[{st:.8,p:.62,v:.045},{st:.3,p:.85,v:.05},{st:.25,p:1,v:.055,sc:[392,440,493.88,587.33,659.25,784,880,987.77]},{st:1.4,p:.4,v:.035}],MN=['เพลงช้า','เพลงเร็ว','เพลงสนุก','เพลงสงบ'];
@@ -141,7 +188,7 @@ function mu(){mut=!mut;if(mg)mg.gain.value=mut?0:.6;$('mb').innerHTML=ic(mut?'mu
 // ---------- core
 // ---------- tutorial + fans
 const TP={};let TM=0;
-const lockAB=k=>{const s=S.tu<99&&TUT[S.tu];return !!(s&&s.al&&!s.al.includes(k))};
+const lockAB=k=>{if(window.CL)return false;const s=S.tu<99&&TUT[S.tu];return !!(s&&s.al&&!s.al.includes(k))};
 const TUT=[{m:["ยินดีต้อนรับสู่ร้านกุ้งย่าง!", ["เป้าหมายคือเปิดร้านกุ้งแม่น้ำย่าง ตกกุ้ง ย่างกุ้ง ขายให้ลูกค้า แล้วเอาเงินไปอัพเกรดและขยายร้านให้ใหญ่ขึ้น", "ตอนนี้เป็นบทสอนแบบบังคับ จนถึงเลเวล 10 ทำตามทีละขั้นนะ ช่วงสอนเวลาในเกมจะเดินช้าลง และไม่มีรายจ่ายตอนปิดร้าน"]],t:"",ok:()=>1,al:[],bar:[]},
 {m:["การเดิน", ["ใช้จอยสติ๊กวงกลมมุมซ้ายล่าง หรือแตะที่พื้นเพื่อเดิน บนคอมใช้ปุ่ม WASD หรือลูกศร", "ลากนิ้วบนฉากเพื่อเลื่อนกล้องดูร้าน ซ้ายสุดคือบ่อกุ้ง ตรงกลางคือโซนโต๊ะ ขวาคือร้านปลา"]],t:"เดินไปที่บ่อกุ้งทางซ้ายสุด ตามลูกศรสีเหลือง",ok:()=>nr('pond'),al:[],bar:[],tg:()=>P.pond},
 {m:["ตกกุ้ง", ["เมื่อเข้าใกล้บ่อ จะมีปุ่มสีเหลืองขึ้นมา กดเพื่อตกกุ้งทีละตัว กุ้งดิบเก็บไว้ในคลังตามตัวเลขใต้บ่อ คลังเต็มแล้วจะตกเพิ่มไม่ได้", "ตกกุ้งได้ XP และนับเควสด้วย ภายหลังจ้างคนตกกุ้งแทนได้"]],t:"กดปุ่ม ตกกุ้ง ให้ครบ 3 ตัว",ok:()=>S.tc.fish>=3,al:["pond"],bar:[],tg:()=>P.pond},
@@ -163,7 +210,7 @@ const TUT=[{m:["ยินดีต้อนรับสู่ร้านกุ�
 function tmod(st){TM=1;$('mc').innerHTML='<div class="tm"><small>บทสอน '+(S.tu+1)+'/'+TUT.length+'</small><h3>'+st.m[0]+'</h3>'+st.m[1].map(p=>'<p>'+p+'</p>').join('')+(st.t?'<p style="color:#ffd166">▶ '+st.t+'</p>':'')+'<button class=b onclick="tok()">เข้าใจแล้ว</button></div>';$('md').style.display='flex';sfx('tap')}
 function tok(){TM=0;$('md').style.display='none';sfx('tap')}
 function tfin(){TM=1;$('mc').innerHTML='<div class="tm"><h3>จบบทสอนแล้ว!</h3><p>คุณถึงเลเวล 10 แล้ว ต่อไปนี้ร้านจะมีค่าใช้จ่ายตอนปิดร้านจริง และล็อตเตอรี่จะเปิดทุก 3 วัน</p><p>รับโบนัสเพชร 5 เม็ด ขอให้ร้านรุ่ง!</p><button class=b onclick="tok()">ลุยเลย</button></div>';$('md').style.display='flex';sfx('lvl')}
-function tutU(){if(S.tu===undefined)S.tu=(S.tut==99||S.lvl>=10)?99:0;if(S.tu>=99)return;const st=TUT[S.tu];if(!st){if(S.lvl>=10){S.tu=99;S.gems+=5;tfin()}return}
+function tutU(){if(window.CL)return;if(S.tu===undefined)S.tu=(S.tut==99||S.lvl>=10)?99:0;if(S.tu>=99)return;const st=TUT[S.tu];if(!st){if(S.lvl>=10){S.tu=99;S.gems+=5;tfin()}return}
 if(S.tshow!==S.tu+1){$('pn').style.display='none';if(st.g)st.g();S.tshow=S.tu+1;tmod(st);return}
 if(st.ok()){if(st.t){toast('ขั้นตอนผ่านแล้ว!');sfx('lvl')}S.tu++;$('pn').style.display='none'}}
 const FT=[[0,'ลูกค้าขาจร'],[10,'ลูกค้าประจำ'],[30,'แฟนคลับ'],[80,'แฟนตัวยง'],[200,'แฟนคลับตำนาน']],FMS=[25,60,120,250,500,1000];
@@ -209,9 +256,9 @@ else if(c.s=='q'){c.pat-=dt;if(R()<dt*.05)bub(c.x,c.y-52,pk(S.wx>=2?QL.concat(['
 if(c.s=='eat'&&c.lv&&R()<dt*.5)fx(c.x,c.y-52,'♥','#ff6b9d');if(c.s=='eat'){c.t-=dt;if(c.t<=0){const tb=c.tb,pay=M.round(c.price*bm()*(R()<.2+rep()*.01?1.15:1)*(c.fan?1.12:1));tb.pay+=pay;tb.st=3;tb.cl=0;c.cr=null;if(!c.fan&&R()<M.min(.35,.05+rep()*.004))addFan(c);else if(c.fan&&R()<.1&&C.length<48)newC(pk(['f','d']));bub(c.x,c.y-50,pk(['อร่อยมาก!','กุ้งสดจริง','เด็ดเลย!']));pt(tb.x,tb.y-20,'#ffd23f',5);if(D.length<5&&R()<.5){c.s='dq';D.push(c)}else c.s='out'}}}
 for(let i=C.length;i--;)if(C[i].dead)C.splice(i,1);
 // tables: owner collect/clean
-for(const tb of T){if(hy(O.x-tb.x,(O.y-tb.y)*1.2)<48){if(tb.pay>0){cashIn(tb.pay,tb.x,tb.y-30);tb.pay=0;S.tc.clean+=0}if(tb.st==3){tb.cl+=dt;O.wk='s';if(tb.cl>.8){tb.st=0;inc('clean',1);S.tc.clean++;addXp(3);fx(tb.x,tb.y-20,'สะอาด','#fff')}}}}
+for(const tb of T)for(const O of PL()){if(hy(O.x-tb.x,(O.y-tb.y)*1.2)<48){if(tb.pay>0){cashIn(tb.pay,tb.x,tb.y-30);tb.pay=0;S.tc.clean+=0}if(tb.st==3){tb.cl+=dt;O.wk='s';if(tb.cl>.8){tb.st=0;inc('clean',1);S.tc.clean++;addXp(3);fx(tb.x,tb.y-20,'สะอาด','#fff')}}}}
 if(!S.closed&&C.length&&LT.length<14&&R()<dt*.22){const c=pk(C);if(c.s!='eat')LT.push({x:c.x,y:cl(c.y+6,240,336),k:M.floor(R()*3)})}
-for(const l of LT.slice())if(hy(O.x-l.x,(O.y-l.y)*1.2)<20)pickL(l);sepr();
+for(const l of LT.slice())for(const O of PL())if(hy(O.x-l.x,(O.y-l.y)*1.2)<20){pickL(l);break}sepr();
 lotU(dt);if(!S.closed){S.oa=(S.oa||0)+dt*((S.own.t?1:0)+(S.own.y?1.5:0));if(S.oa>15){S.oa=0;cashIn(M.round(80+S.lvl*4),S.own.t?2110:2210,220)}
 if(S.fk){const a1=cnt('fish',1),a2=cnt('grill',1),a3=cnt('cash',1);if(a1>0&&S.fr<fcap())A.ft+=.5*lm('ftank')*a1*dt;if(A.ft>=1){A.ft--;if(S.fr<fcap()){S.fr++;addXp(1);fx(1510,282,'+1');sfx('fish');pt(1490+R()*40,270,'#bfe9ff',5)}}if(a2>0&&S.fr>0&&S.fc<fcg())A.fg+=.42*lm('fgrill')*a2*dt;if(A.fg>=1){A.fg--;if(S.fr>0&&S.fc<fcg()){S.fr--;S.fc++;S.st.cogs+=12;addXp(2)}}const ff=FQ[0];if(ff&&S.fc>0&&hy(ff.x-fqx(0),ff.y-fqy)<14){if(a3>0)A.fs=M.min(1.5,A.fs+.7*lm('fgrill')*a3*dt);if(A.fs>=1){A.fs--;serveF()}}}
 if(S.lvl>=3&&OR.length<3&&R()<dt*.012){const n=1+M.floor(R()*3),d=pk(['บ้านเลขที่ 12 ซอยสวน','คอนโดริมน้ำ ชั้น 5','ร้านซักรีดปากซอย','โรงเรียนอนุบาล','ออฟฟิศตึกแดง']);OR.push({n,d,t:90});toast('ออเดอร์เข้า! กุ้งย่าง '+n+' ตัว ส่งที่ '+d)}
@@ -251,7 +298,7 @@ function im(){$('mc').innerHTML='<h3 style="margin:0">นำเข้ารห�
 function im2(){try{S=Object.assign(DEF(),JSON.parse(decodeURIComponent(escape(atob($('ti').value.trim())))));C=[];Q=[];D=[];FQ=[];T=[];SO=[];cm();save();if(S.closed&&S.sm){$('mc').innerHTML=S.sm;$('md').style.display='flex'}}catch(e){toast('รหัสไม่ถูกต้อง')}}
 function rs2(){$('mc').innerHTML='<h3 style="margin:0">ลบเซฟทั้งหมด?</h3><button class=b onclick="rst()">ยืนยันลบ</button><button class=b onclick="cm()" style="background:#555!important;color:#fff!important">ยกเลิก</button>';$('md').style.display='flex'}
 function rst(){const n=S.name;localStorage.removeItem('kt2');S=DEF();S.name=n;S.wd=1;rollW();C=[];Q=[];D=[];FQ=[];T=[];SO=[];$('md').style.display='none';start()}
-let sv=1;function save(){try{localStorage.setItem('kt2',JSON.stringify(S));sv=1}catch(e){sv=0}}setInterval(save,4000);addEventListener('pagehide',save);document.addEventListener('visibilitychange',save);
+let sv=1;function save(){if(window.CL)return;try{localStorage.setItem(window.SK||'kt2',JSON.stringify(S));sv=1}catch(e){sv=0}}setInterval(save,4000);addEventListener('pagehide',save);document.addEventListener('visibilitychange',save);
 // ---------- panels
 function P_(k){const s_=S.tu<99&&TUT[S.tu];if(s_&&s_.bar&&!s_.bar.includes(k)){toast('ปุ่มนี้ยังใช้ไม่ได้ ทำตามบทสอนก่อนนะ');return}sfx('tap');TP[k]=1;const p=$('pn');if(p.dataset.k==k&&p.style.display=='block'){p.style.display='none';return}p.dataset.k=k;p.style.display='block';ren_p()}
 const AV=`<svg width="84" height="84" viewBox="0 0 100 100" style="flex:none;border-radius:50%;border:2px solid #ffd166;background:linear-gradient(#5aa9e6,#bfe3ff)"><path d="M10 100c0-26 18-34 40-34s40 8 40 34z" fill="#e63946"/><path d="M36 66l14 16 14-16z" fill="#fff"/><rect x="43" y="52" width="14" height="14" rx="5" fill="#e0a96a"/><circle cx="50" cy="40" r="22" fill="#f1c27d"/><path d="M27 36a23 23 0 0146 0c-8-8-38-8-46 0z" fill="#111"/><rect x="26" y="30" width="48" height="7" rx="3" fill="#e63946"/><circle cx="42" cy="44" r="2.6" fill="#222"/><circle cx="58" cy="44" r="2.6" fill="#222"/><circle cx="36" cy="51" r="3.5" fill="#f4a09a" opacity=".7"/><circle cx="64" cy="51" r="3.5" fill="#f4a09a" opacity=".7"/><path d="M43 53q7 7 14 0" stroke="#7a2e1a" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;function ren_p(){const p=$('pn'),k=p.dataset.k;if(p.style.display!='block')return;let h=`<div class=r><b>${{up:'อัพเกรดร้านกุ้ง (ใช้เงิน)',fu:'อัพเกรดร้านปลา (ใช้เงิน)',st:'พนักงาน',de:'ตกแต่งร้าน (ใช้เพชร)',qu:'เควส',lg:'กำไร/ขาดทุนวันนี้',pf:'โปรไฟล์ร้าน',se:'ตั้งค่า'}[k]}</b><button onclick="$('pn').style.display='none'">ปิด</button></div>`;
@@ -608,11 +655,144 @@ function mkNP(){NP=[];for(let i=0;i<12;i++){const w=i<6;NP.push({x:w?R()*WW:2060
 if(!S.name){$('mc').innerHTML='<h2 style="margin:0"> กุ้งแม่น้ำย่าง Tycoon</h2><p style="font-size:13px">ตั้งชื่อร้านของคุณ (ใช้แชร์ให้เพื่อนเล่นได้)</p><input id="ni" value="ร้านกุ้งย่างริมน้ำ" maxlength="18"><button class=b onclick="sn();aud();start()">เปิดร้าน!</button>';$('md').style.display='flex';$('ni').style.touchAction='auto'}else{start();if(S.closed){if(S.sm){$('mc').innerHTML=S.sm;$('md').style.display='flex'}else S.closed=false}}
 const myCol=pk(['#3d85c6','#2a9d8f','#b56576','#6d597a','#f4a261','#81b29a']),esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])),pr=o=>{try{const p=RM.presence(o);p&&p.catch&&p.catch(()=>{})}catch(e){}};
 (async()=>{try{if(!window.claude||!claude.use)return;const r=await claude.use('room');if(!r)return;RM=r;r.onPeers(c=>{RP=c.peers.slice();const ids=new Set(RP.map(p=>p.peer));for(const k in RS2)if(!ids.has(k))delete RS2[k]});RP=(r.peers||[]).slice()}catch(e){}})();
-function rmU(dt){if(!RM)return;lastPr-=dt;if(emT>0){emT-=dt;if(emT<=0){myEm='';lastPr=0}}if(lastPr<=0){lastPr=.2;pr({x:M.round(O.x),y:M.round(O.y),f:O.f,mv:O.mv?1:0,n:S.name,l:S.lvl,c:myCol,e:myEm})}}
+function rmU(dt){if(!RM)return;lastPr-=dt;if(emT>0){emT-=dt;if(emT<=0){myEm='';lastPr=0}}if(lastPr<=0){lastPr=.2;pr({x:M.round(O.x),y:M.round(O.y),f:O.f,mv:O.mv?1:0,n:(window.NICK||S.name),l:S.lvl,c:myCol,e:myEm})}}
 (async()=>{try{if(!window.claude||!claude.use)return;const u=await claude.use('user'),d=await claude.use('db');if(!u||!d)return;const id=await u.id();if(!id)return;UID=id;DB=d;d.collection('board').orderBy('rev','desc').limit(20).onSnapshot(s=>{LB=s.docs.map(x=>Object.assign({id:x.id},x.data()))},()=>{})}catch(e){}})();
 function lbU(dt){if(!DB||!UID||!S.name)return;lbT-=dt;if(lbT>0)return;lbT=20;try{const p=DB.collection('board').doc(UID).set({n:S.name,rev:M.round(S.tot.rev),l:S.lvl,d:S.day,f:S.fans||0,t:Date.now()});p&&p.catch&&p.catch(()=>{})}catch(e){}}
 function lbH(){if(!LB.length)return'';return'<div style="margin-top:10px;font-weight:600">อันดับร้านเพื่อน (รายได้สะสม)</div>'+LB.slice(0,10).map((r,i)=>'<div class=r><span>'+(i+1)+'. '+esc(r.n||'ร้าน')+(r.id==UID?' (คุณ)':'')+'</span><b>฿'+fm(+r.rev||0)+' • Lv'+((+r.l)|0)+'</b></div>').join('')}
 function sem(e){myEm=e;emT=4;lastPr=0;sfx('tap')}
-function emo(){const l=RP.filter(p=>!p.isMe&&p.kind!='agent').map(p=>esc((p.presence&&p.presence.n)||'เพื่อน')+' Lv'+((p.presence&&p.presence.l)|0));$('mc').innerHTML='<h3 style="margin:0 0 6px">เพื่อนในเมืองตอนนี้</h3><small>'+(l.length?l.join(' • '):'ยังไม่มีเพื่อนออนไลน์ ส่งลิงก์ให้เพื่อนเปิดพร้อมกัน')+'</small>'+lbH()+'<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:10px">'+['👋','😋','🦐','❤️','😂','👍'].map(e=>'<button onclick="sem(\''+e+'\');cm()" style="border:0;border-radius:10px;padding:8px 0;font-size:22px;background:#ffd166">'+e+'</button>').join('')+'</div><button class=b onclick="cm()">ปิด</button>';$('md').style.display='flex'}
-let acc_h=0;function loop(n){const dt=M.min(.05,(n-last)/1e3);last=n;if(S.name){upd(dt);draw();acts();rmU(dt);lbU(dt);acc_h+=dt;if(acc_h>.25){acc_h=0;hudu();ren_p()}}requestAnimationFrame(loop)}requestAnimationFrame(loop);
+function emo(){const l=RP.filter(p=>!p.isMe&&p.kind!='agent').map(p=>esc((p.presence&&p.presence.n)||'เพื่อน')+' Lv'+((p.presence&&p.presence.l)|0));$('mc').innerHTML='<h3 style="margin:0 0 6px">เพื่อนในเมืองตอนนี้</h3><small>'+(l.length?l.join(' • '):'ยังไม่มีเพื่อนออนไลน์ ส่งลิงก์ให้เพื่อนเปิดพร้อมกัน')+'</small>'+lbH()+coInfo()+'<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:10px">'+['👋','😋','🦐','❤️','😂','👍'].map(e=>'<button onclick="sem(\''+e+'\');cm()" style="border:0;border-radius:10px;padding:8px 0;font-size:22px;background:#ffd166">'+e+'</button>').join('')+'</div><button class=b onclick="cm()">ปิด</button>';$('md').style.display='flex'}
+let acc_h=0;function loop(n){const dt=M.min(.05,(n-last)/1e3);last=n;if(S.name){(window.CL?updC:upd)(dt);coTick(dt);draw();acts();rmU(dt);lbU(dt);acc_h+=dt;if(acc_h>.25){acc_h=0;hudu();ren_p()}}requestAnimationFrame(loop)}requestAnimationFrame(loop);
+
+/* ===== Co-op: เล่นร่วมกัน (host คุมเกม / เพื่อนส่งคำสั่งและรับภาพสถานะ) ===== */
+var CID=0,coStarted=0,coModal=false,snT=0;
+function PL(){var a=[O];if(window.RP)for(var i=0;i<RP.length;i++){var p=RP[i];if(p.isMe||!p.presence||typeof p.presence.x!='number'||typeof p.presence.y!='number')continue;a.push(p.presence)}return a}
+function coAct(k){if(k=='lotto'){lotUI();return}coRoom.send({k:'act',a:k})}
+function coSnap(){
+ C.forEach(function(c){if(c.id==null)c.id=++CID});
+ var cs=C.map(function(c){var o=Object.assign({},c);o.tb=T.indexOf(c.tb);return o});
+ var so=SO.map(function(s){var o=Object.assign({},s);delete o.tg;delete o.lt;return o});
+ var ix=function(a){return a.map(function(c){return C.indexOf(c)})};
+ return JSON.stringify({S:S,A:A,T:T,C:cs,Q:ix(Q),D:ix(D),FQ:ix(FQ),SO:so,LT:LT,OR:OR,sp:sp,sd:sd,sf:sf},function(k,v){return typeof v=='number'&&v%1?Math.round(v*100)/100:v});
+}
+function coApply(str){
+ var d=JSON.parse(str);if(!d.S||!d.S.name)return;
+ S=d.S;S.tu=99;
+ if(!coStarted){coStarted=1;try{start()}catch(e){}try{buildBar()}catch(e){}}
+ T=d.T||[];A=d.A||A;sp=d.sp;sd=d.sd;sf=d.sf;LT=d.LT||[];OR=d.OR||[];
+ var old={};C.forEach(function(c){old[c.id]=c});
+ C=d.C.map(function(r){var c=old[r.id],tb=r.tb;
+  if(c){var w=c.w,x=c.x,y=c.y;Object.assign(c,r);c.w=w;c.x=x;c.y=y}else c=r;
+  c.ex=r.x;c.ey=r.y;c.tb=tb>=0?T[tb]:null;return c});
+ var m=function(a){return(a||[]).map(function(i){return C[i]}).filter(Boolean)};
+ Q=m(d.Q);D=m(d.D);FQ=m(d.FQ);
+ var os=SO;
+ SO=(d.SO||[]).map(function(r,i){var s=os[i];
+  if(s&&s.r==r.r){var w=s.w,x=s.x,y=s.y;Object.assign(s,r);s.w=w;s.x=x;s.y=y}else s=r;
+  s.ex=r.x;s.ey=r.y;return s});
+}
+function coSm(dt){
+ var k=Math.min(1,dt*9),a=[C,SO];
+ for(var j=0;j<2;j++)for(var i=0;i<a[j].length;i++){var c=a[j][i];if(c.ex==null)continue;
+  if(Math.abs(c.ex-c.x)+Math.abs(c.ey-c.y)>140){c.x=c.ex;c.y=c.ey}else{c.x+=(c.ex-c.x)*k;c.y+=(c.ey-c.y)*k}
+  if(c.mv)c.w+=dt*9}
+}
+function updC(dt){
+ tm+=dt;
+let ix=jx+kx,iy=jy+ky,m=hy(ix,iy);if(m>.12){O.tx=null;if(m>1){ix/=m;iy/=m}}else if(O.tx!=null){const dx=O.tx-O.x,dy=O.ty-O.y,d=hy(dx,dy);if(d>6){ix=dx/d;iy=dy/d}else{O.tx=null;ix=iy=0}}else ix=iy=0;
+O.mv=hy(ix,iy)>.1?1:0;O.x=cl(O.x+ix*128*dt,30,ENT);O.y=cl(O.y+iy*100*dt,226,334);if(M.abs(ix)>.1)O.f=ix>0?1:-1;O.w+=dt*10*O.mv;{blk(O);for(const tb of T){const ex=(O.x-tb.x)/36,ey=(O.y-tb.y)/13,d2=hy(ex,ey);if(d2<1){const k=d2?1/d2:1;O.x=tb.x+(d2?ex*k:1)*36;O.y=cl(tb.y+(d2?ey*k:1)*13,226,334)}}}
+if(PAN&&PAN.t>0){PAN.t-=dt;cam+=(PAN.x-Wd/2-cam)*M.min(1,dt*3)}else if(!camF)cam+=(O.x-Wd/2-cam)*M.min(1,dt*3);else camF-=dt;cam=cl(cam,0,M.max(0,WW-Wd));
+O.wk=0;
+ coSm(dt);
+for(const n of NP){if(!n.st){n.x+=n.dir*n.sp*dt;n.w+=dt*9;if(n.x>WW+30)n.x=-30;if(n.x<-30)n.x=WW+30}else if(R()<dt*.05)bub(n.x,n.y-52,pk(NL))}
+for(const a of[FX,BB])for(let i=a.length;i--;){a[i].t-=dt;if(a[i].t<=0)a.splice(i,1)}for(const f of FX)f.y-=22*dt;
+for(let i=PT.length;i--;){const p=PT[i];p.l-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.l<=0)PT.splice(i,1)}
+}
+function coTick(dt){
+ if(!window.coRoom)return;
+ if(window.CL){
+  if(S.closed&&S.sm&&!coModal){coModal=true;$('mc').innerHTML=S.sm;$('md').style.display='flex'}
+  else if(!S.closed&&coModal){coModal=false;$('md').style.display='none'}
+  return}
+ if(!coRoom.isHost()||!window.RP||RP.length<2||!S.name)return;
+ snT-=dt;if(snT>0)return;snT=.17;
+ coRoom.bcast({k:'snap',d:coSnap()});
+}
+function coRole(h){if(h){coModal=false;if(window.toast&&coStarted)toast('คุณเป็นเจ้าของร้านตอนนี้ (เจ้าของเดิมออกไป)')}}
+window.coRole=coRole;
+function coInfo(){
+ if(!window.coRoom||!coRoom.code())return'';
+ var c=coRoom.code(),l=location.origin+location.pathname+'#r='+c;
+ return '<div style="margin:8px 0;padding:8px;border:1px solid #ffd16655;border-radius:12px;font-size:13px">รหัสห้อง <b style="font-size:18px;letter-spacing:2px">'+c+'</b> '+(window.CL?'(เล่นในร้านเพื่อน)':'(คุณเป็นเจ้าของร้าน)')+'<br><small style="user-select:text;-webkit-user-select:text;word-break:break-all">'+l+'</small><button class=b onclick="coCopy()">คัดลอกลิงก์ชวนเพื่อน</button><button class=b onclick="coLeave()" style="background:#555!important;color:#fff!important">ออกจากห้อง</button></div>';
+}
+function coCopy(){var l=location.origin+location.pathname+'#r='+coRoom.code();try{navigator.clipboard.writeText(l).then(function(){toast('คัดลอกลิงก์แล้ว')},function(){prompt('คัดลอกลิงก์นี้',l)})}catch(e){prompt('คัดลอกลิงก์นี้',l)}}
+function coLeave(){if(!confirm('ออกจากห้อง?'))return;try{save()}catch(e){}location.hash='';location.reload()}
+(function(){ /* ส่งคำสั่งของเพื่อนไปให้ host */
+ if(!window.coRoom)return;
+ var _toast=window.toast;
+ window.toast=function(m){_toast(m);if(!window.CL&&coRoom.isHost())coRoom.bcast({k:'toast',m:m})};
+ ['buy','gu_','hire','dec','nextDay','bail'].forEach(function(n){var o=window[n];if(typeof o!='function')return;
+  window[n]=function(){if(window.CL){coRoom.send({k:'rpc',f:n,a:[].slice.call(arguments)});return}return o.apply(this,arguments)}});
+ ['rst','im2','rs2','sn','ren'].forEach(function(n){var o=window[n];if(typeof o!='function')return;
+  window[n]=function(){if(window.CL){_toast('ทำได้เฉพาะเจ้าของร้าน');return}return o.apply(this,arguments)}});
+ var _lt=window.lt;window.lt=function(n){if(!window.CL)return _lt(n);var b=S.cash;_lt(n);var d=S.cash-b;S.cash=b;coRoom.send({k:'cash',d:d})};
+ var _bt=window.buyT;window.buyT=function(i){if(!window.CL)return _bt(i);var b=S.cash,L=S.lot,had=L&&L.tk[i];_bt(i);if(L&&!had&&L.tk[i]==2){S.cash=b;coRoom.send({k:'tk',i:i})}};
+ coRoom.onMsg(function(from,m){
+  if(!m)return;
+  if(window.CL){ /* เพื่อนรับจาก host */
+   if(m.k=='snap')try{coApply(m.d)}catch(e){}
+   else if(m.k=='toast')_toast(m.m);
+   return}
+  if(!from)return;
+  var pp=null;for(var i=0;i<RP.length;i++)if(RP[i].peer===from)pp=RP[i].presence;
+  if(m.k=='act'){
+   var a=AB[m.a];if(!a||!pp||S.closed||S.over)return;
+   if(a.v&&!a.v())return;if(!a.ok())return;
+   if(Math.hypot(pp.x-P[m.a].x,(pp.y-P[m.a].y)*1.5)>(m.a=='pond'?140:92)+45)return;
+   a.go()}
+  else if(m.k=='rpc'){
+   if(['buy','gu_','hire','dec','nextDay','bail'].indexOf(m.f)<0)return;
+   if(m.f=='nextDay'&&!S.closed)return;if(m.f=='bail'&&!S.over)return;
+   var ar=(m.a||[]).filter(function(x){return typeof x=='string'||typeof x=='number'}).slice(0,3);
+   window[m.f].apply(null,ar)}
+  else if(m.k=='cash'){var d=+m.d;if(d>=-200&&d<=70000)S.cash+=d}
+  else if(m.k=='tk'){var L=S.lot;if(L&&L.open&&!L.tk[m.i]&&S.cash>=150){S.cash-=150;L.tk[m.i]=2}}
+ });
+})();
+(function(){ /* หน้าเลือกห้อง */
+ if(!window.coRoom)return;
+ var h=location.hash.match(/r=([A-Za-z0-9]{3,8})/),pre=h?h[1].toUpperCase():'';
+ var nick=''; try{nick=localStorage.getItem('kt_nick')||''}catch(e){}
+ var d=document.createElement('div');d.id='lobby';
+ d.style.cssText='position:fixed;inset:0;z-index:50;background:#10142bf2;display:flex;align-items:center;justify-content:center;padding:16px;touch-action:pan-y';
+ var inp='style="touch-action:auto;user-select:text;-webkit-user-select:text"';
+ d.innerHTML='<div id="lbBox" style="background:linear-gradient(180deg,#242b66,#10153a);border:1px solid #ffd16655;border-radius:18px;padding:16px;max-width:380px;width:100%;max-height:92%;overflow:auto;touch-action:pan-y">'
+ +'<h2 style="margin:0 0 4px">🦐 เล่นด้วยกัน</h2><small>เล่นร้านเดียวกัน ช่วยกันทำทุกอย่าง เจ้าของห้องคือคนที่สร้างห้อง</small>'
+ +'<div style="margin-top:10px;font-size:13px">ชื่อเล่นของคุณ</div><input id="lbNick" maxlength="10" placeholder="เช่น ใจ" value="'+nick.replace(/"/g,'')+'" '+inp+'>'
+ +'<button class=b id="lbMk">สร้างห้องใหม่ (ใช้ร้านของฉัน)</button>'
+ +'<div style="margin-top:10px;font-size:13px">หรือใส่รหัสห้องของเพื่อน</div><input id="lbCode" maxlength="8" placeholder="รหัสห้อง" value="'+pre+'" '+inp+'>'
+ +'<button class=b id="lbJn">เข้าห้องเพื่อน</button>'
+ +'<button class=b id="lbSolo" style="background:#555!important;color:#fff!important">เล่นคนเดียว</button>'
+ +'<div id="lbMsg" style="margin-top:8px;font-size:13px;color:#ffd166;min-height:18px"></div></div>';
+ document.body.appendChild(d);
+ var $$=function(i){return document.getElementById(i)},msg=function(t){var e=$$('lbMsg');if(e)e.textContent=t},rm=function(){var e=$$('lobby');if(e)e.remove()};
+ var getNick=function(){var n=($$('lbNick').value||'').trim().slice(0,10)||('ผู้เล่น'+Math.floor(Math.random()*90+10));try{localStorage.setItem('kt_nick',n)}catch(e){}return n};
+ var chars='ABCDEFGHJKMNPQRSTUVWXYZ23456789',mk=function(){var s='';for(var i=0;i<5;i++)s+=chars.charAt(Math.floor(Math.random()*chars.length));return s};
+ $$('lbMk').onclick=function(){msg('กำลังสร้างห้อง...');coStart('create',mk(),getNick())};
+ $$('lbJn').onclick=function(){var c=($$('lbCode').value||'').trim().toUpperCase();if(c.length<3){msg('ใส่รหัสห้องก่อนนะ');return}msg('กำลังเชื่อมต่อ...');coStart('join',c,getNick())};
+ $$('lbSolo').onclick=rm;
+ coRoom.onStatus(function(s,c){
+  if(!$$('lobby')){if(s=='reconnect')_t('กำลังเชื่อมต่อใหม่...');return}
+  if(s=='hosting'){
+   var l=location.origin+location.pathname+'#r='+c;
+   $$('lbBox').innerHTML='<h2 style="margin:0 0 6px">ห้องพร้อมแล้ว!</h2><div style="font-size:13px">รหัสห้อง</div><div style="font-size:34px;font-weight:700;letter-spacing:4px;color:#ffd166">'+c+'</div><small style="user-select:text;-webkit-user-select:text;word-break:break-all">'+l+'</small><button class=b id="lbCp">คัดลอกลิงก์ชวนเพื่อน</button><button class=b id="lbGo">เข้าเกม</button>';
+   $$('lbCp').onclick=coCopy;$$('lbGo').onclick=rm}
+  else if(s=='joined'){rm()}
+  else if(s=='notfound')msg('ไม่พบห้องนี้ เช็กรหัสอีกครั้ง หรือให้เพื่อนสร้างห้องก่อน');
+  else if(s=='timeout')msg('เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง (ลองใช้ Wi-Fi เดียวกัน)');
+  else if(s=='nopeer')msg('โหลดระบบเชื่อมต่อไม่ได้ เช็กอินเทอร์เน็ตแล้วรีเฟรชหน้า');
+  else if(s=='error')msg('สร้างห้องไม่สำเร็จ ลองใหม่อีกครั้ง');
+ });
+ function _t(m){if(window.toast)toast(m)}
+})();
+
 </script></body></html>
