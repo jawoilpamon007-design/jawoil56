@@ -53,6 +53,9 @@ body{line-height:1.5}
 <div id="bar"></div>
 <div id="pn"></div><div id="md"><div id="mc"></div></div>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="config.js"></script>
 <script>
 (function(){
 window.CL=false;window.SK='kt2';
@@ -70,7 +73,7 @@ function boot(mode){
  var g=++gen;teardown();
  if(mode=='join'){client(g,mode);return}
  var p;try{p=new Peer(PFX+code)}catch(e){status('error');return}
- peer=p;
+ peer=p;p.on('call',function(c){if(window.coCall)window.coCall(c)});
  p.on('open',function(){if(g!==gen)return;becomeHost(p,g)});
  p.on('error',function(e){if(g!==gen)return;var t=e&&e.type;
   if(t=='unavailable-id'){try{p.destroy()}catch(x){}
@@ -97,7 +100,7 @@ function lostConn(mode,wasOk){
 }
 function client(g,mode){
  var q;try{q=new Peer()}catch(e){status('error');return}
- peer=q;
+ peer=q;q.on('call',function(c){if(window.coCall)window.coCall(c)});
  q.on('open',function(){if(g!==gen)return;myId=q.id;
   var c=q.connect(PFX+code,{serialization:'json',reliable:true});hostConn=c;var ok=false;
   var lost=function(){if(g!==gen)return;lostConn(mode,ok)};
@@ -116,7 +119,7 @@ var room={peers:[],
  onPeers:function(f){cbs.push(f)},onMsg:function(f){mcbs.push(f)},onStatus:function(f){scbs.push(f)},
  send:function(m){if(!isHost&&hostConn&&hostConn.open){try{hostConn.send({t:'m',m:m})}catch(e){}}},
  bcast:function(m){if(!isHost)return;for(var k in conns){var c=conns[k];try{if(c.open&&(!c.dataChannel||c.dataChannel.bufferedAmount<131072))c.send({t:'b',m:m})}catch(e){}}},
- isHost:function(){return isHost},code:function(){return code}};
+ isHost:function(){return isHost},code:function(){return code},peer:function(){return peer},clients:function(){return Object.keys(conns).length}};
 window.coRoom=room;
 window.coStart=function(mode,cd,nick){
  if(!window.Peer){status('nopeer');return}
@@ -298,7 +301,7 @@ function im(){$('mc').innerHTML='<h3 style="margin:0">นำเข้ารห�
 function im2(){try{S=Object.assign(DEF(),JSON.parse(decodeURIComponent(escape(atob($('ti').value.trim())))));C=[];Q=[];D=[];FQ=[];T=[];SO=[];cm();save();if(S.closed&&S.sm){$('mc').innerHTML=S.sm;$('md').style.display='flex'}}catch(e){toast('รหัสไม่ถูกต้อง')}}
 function rs2(){$('mc').innerHTML='<h3 style="margin:0">ลบเซฟทั้งหมด?</h3><button class=b onclick="rst()">ยืนยันลบ</button><button class=b onclick="cm()" style="background:#555!important;color:#fff!important">ยกเลิก</button>';$('md').style.display='flex'}
 function rst(){const n=S.name;localStorage.removeItem('kt2');S=DEF();S.name=n;S.wd=1;rollW();C=[];Q=[];D=[];FQ=[];T=[];SO=[];$('md').style.display='none';start()}
-let sv=1;function save(){if(window.CL)return;try{localStorage.setItem(window.SK||'kt2',JSON.stringify(S));sv=1}catch(e){sv=0}}setInterval(save,4000);addEventListener('pagehide',save);document.addEventListener('visibilitychange',save);
+let sv=1;function save(){if(window.CL||window.SRV)return;try{localStorage.setItem(window.SK||'kt2',JSON.stringify(S));sv=1}catch(e){sv=0}}setInterval(save,4000);addEventListener('pagehide',save);document.addEventListener('visibilitychange',save);
 // ---------- panels
 function P_(k){const s_=S.tu<99&&TUT[S.tu];if(s_&&s_.bar&&!s_.bar.includes(k)){toast('ปุ่มนี้ยังใช้ไม่ได้ ทำตามบทสอนก่อนนะ');return}sfx('tap');TP[k]=1;const p=$('pn');if(p.dataset.k==k&&p.style.display=='block'){p.style.display='none';return}p.dataset.k=k;p.style.display='block';ren_p()}
 const AV=`<svg width="84" height="84" viewBox="0 0 100 100" style="flex:none;border-radius:50%;border:2px solid #ffd166;background:linear-gradient(#5aa9e6,#bfe3ff)"><path d="M10 100c0-26 18-34 40-34s40 8 40 34z" fill="#e63946"/><path d="M36 66l14 16 14-16z" fill="#fff"/><rect x="43" y="52" width="14" height="14" rx="5" fill="#e0a96a"/><circle cx="50" cy="40" r="22" fill="#f1c27d"/><path d="M27 36a23 23 0 0146 0c-8-8-38-8-46 0z" fill="#111"/><rect x="26" y="30" width="48" height="7" rx="3" fill="#e63946"/><circle cx="42" cy="44" r="2.6" fill="#222"/><circle cx="58" cy="44" r="2.6" fill="#222"/><circle cx="36" cy="51" r="3.5" fill="#f4a09a" opacity=".7"/><circle cx="64" cy="51" r="3.5" fill="#f4a09a" opacity=".7"/><path d="M43 53q7 7 14 0" stroke="#7a2e1a" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`;function ren_p(){const p=$('pn'),k=p.dataset.k;if(p.style.display!='block')return;let h=`<div class=r><b>${{up:'อัพเกรดร้านกุ้ง (ใช้เงิน)',fu:'อัพเกรดร้านปลา (ใช้เงิน)',st:'พนักงาน',de:'ตกแต่งร้าน (ใช้เพชร)',qu:'เควส',lg:'กำไร/ขาดทุนวันนี้',pf:'โปรไฟล์ร้าน',se:'ตั้งค่า'}[k]}</b><button onclick="$('pn').style.display='none'">ปิด</button></div>`;
@@ -661,7 +664,7 @@ function lbU(dt){if(!DB||!UID||!S.name)return;lbT-=dt;if(lbT>0)return;lbT=20;try
 function lbH(){if(!LB.length)return'';return'<div style="margin-top:10px;font-weight:600">อันดับร้านเพื่อน (รายได้สะสม)</div>'+LB.slice(0,10).map((r,i)=>'<div class=r><span>'+(i+1)+'. '+esc(r.n||'ร้าน')+(r.id==UID?' (คุณ)':'')+'</span><b>฿'+fm(+r.rev||0)+' • Lv'+((+r.l)|0)+'</b></div>').join('')}
 function sem(e){myEm=e;emT=4;lastPr=0;sfx('tap')}
 function emo(){const l=RP.filter(p=>!p.isMe&&p.kind!='agent').map(p=>esc((p.presence&&p.presence.n)||'เพื่อน')+' Lv'+((p.presence&&p.presence.l)|0));$('mc').innerHTML='<h3 style="margin:0 0 6px">เพื่อนในเมืองตอนนี้</h3><small>'+(l.length?l.join(' • '):'ยังไม่มีเพื่อนออนไลน์ ส่งลิงก์ให้เพื่อนเปิดพร้อมกัน')+'</small>'+lbH()+coInfo()+'<div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-top:10px">'+['👋','😋','🦐','❤️','😂','👍'].map(e=>'<button onclick="sem(\''+e+'\');cm()" style="border:0;border-radius:10px;padding:8px 0;font-size:22px;background:#ffd166">'+e+'</button>').join('')+'</div><button class=b onclick="cm()">ปิด</button>';$('md').style.display='flex'}
-let acc_h=0;function loop(n){const dt=M.min(.05,(n-last)/1e3);last=n;if(S.name){(window.CL?updC:upd)(dt);coTick(dt);draw();acts();rmU(dt);lbU(dt);acc_h+=dt;if(acc_h>.25){acc_h=0;hudu();ren_p()}}requestAnimationFrame(loop)}requestAnimationFrame(loop);
+let acc_h=0;function loop(n){const dt=M.min(.05,(n-last)/1e3);last=n;if(S.name){if(!window.LOBBY)(window.CL?updC:upd)(dt);coTick(dt);draw();acts();rmU(dt);lbU(dt);acc_h+=dt;if(acc_h>.25){acc_h=0;hudu();ren_p()}}requestAnimationFrame(loop)}requestAnimationFrame(loop);
 
 /* ===== Co-op: เล่นร่วมกัน (host คุมเกม / เพื่อนส่งคำสั่งและรับภาพสถานะ) ===== */
 var CID=0,coStarted=0,coModal=false,snT=0;
@@ -689,6 +692,7 @@ function coApply(str){
  SO=(d.SO||[]).map(function(r,i){var s=os[i];
   if(s&&s.r==r.r){var w=s.w,x=s.x,y=s.y;Object.assign(s,r);s.w=w;s.x=x;s.y=y}else s=r;
   s.ex=r.x;s.ey=r.y;return s});
+ if(window.SRV&&!window.SRV_READY&&window.coReady)window.coReady();
 }
 function coSm(dt){
  var k=Math.min(1,dt*9),a=[C,SO];
@@ -710,22 +714,25 @@ for(let i=PT.length;i--;){const p=PT[i];p.l-=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.l
 function coTick(dt){
  if(!window.coRoom)return;
  if(window.CL){
+  if(window.SRV&&!window.SRV_READY)return;
   if(S.closed&&S.sm&&!coModal){coModal=true;$('mc').innerHTML=S.sm;$('md').style.display='flex'}
   else if(!S.closed&&coModal){coModal=false;$('md').style.display='none'}
   return}
- if(!coRoom.isHost()||!window.RP||RP.length<2||!S.name)return;
+ if(window.SRV&&!window.SRV_READY)return;
+ if(!coRoom.isHost()||!coRoom.clients()||!S.name)return;
  snT-=dt;if(snT>0)return;snT=.17;
  coRoom.bcast({k:'snap',d:coSnap()});
 }
 function coRole(h){if(h){coModal=false;if(window.toast&&coStarted)toast('คุณเป็นเจ้าของร้านตอนนี้ (เจ้าของเดิมออกไป)')}}
 window.coRole=coRole;
 function coInfo(){
- if(!window.coRoom||!coRoom.code())return'';
- var c=coRoom.code(),l=location.origin+location.pathname+'#r='+c;
- return '<div style="margin:8px 0;padding:8px;border:1px solid #ffd16655;border-radius:12px;font-size:13px">รหัสห้อง <b style="font-size:18px;letter-spacing:2px">'+c+'</b> '+(window.CL?'(เล่นในร้านเพื่อน)':'(คุณเป็นเจ้าของร้าน)')+'<br><small style="user-select:text;-webkit-user-select:text;word-break:break-all">'+l+'</small><button class=b onclick="coCopy()">คัดลอกลิงก์ชวนเพื่อน</button><button class=b onclick="coLeave()" style="background:#555!important;color:#fff!important">ออกจากห้อง</button></div>';
+ if(!window.SRV)return'';
+ var l=location.origin+location.pathname+'#s='+SRV.id;
+ return '<div style="margin:8px 0;padding:8px;border:1px solid #ffd16655;border-radius:12px;font-size:13px">เซิร์ฟ <b style="font-size:16px">'+hxs(SRV.name)+'</b>'+(SRV.pwh?' 🔒':' 🌐')+'<br><small style="user-select:text;-webkit-user-select:text;word-break:break-all">'+l+'</small>'+(SRV.pwh?'<br><small>เพื่อนต้องใช้รหัสผ่านที่เจ้าของตั้งไว้</small>':'')+'<button class=b onclick="coCopy()">คัดลอกลิงก์ชวนเพื่อน</button><button class=b onclick="coLeave()" style="background:#555!important;color:#fff!important">ออกจากเซิร์ฟ</button></div>';
 }
-function coCopy(){var l=location.origin+location.pathname+'#r='+coRoom.code();try{navigator.clipboard.writeText(l).then(function(){toast('คัดลอกลิงก์แล้ว')},function(){prompt('คัดลอกลิงก์นี้',l)})}catch(e){prompt('คัดลอกลิงก์นี้',l)}}
-function coLeave(){if(!confirm('ออกจากห้อง?'))return;try{save()}catch(e){}location.hash='';location.reload()}
+function hxs(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function coCopy(){var l=location.origin+location.pathname+'#s='+SRV.id;try{navigator.clipboard.writeText(l).then(function(){toast('คัดลอกลิงก์แล้ว')},function(){prompt('คัดลอกลิงก์นี้',l)})}catch(e){prompt('คัดลอกลิงก์นี้',l)}}
+function coLeave(){if(!confirm('ออกจากเซิร์ฟ?'))return;try{if(window.coSaveWorld)coSaveWorld()}catch(e){}setTimeout(function(){location.hash='';location.reload()},300)}
 (function(){ /* ส่งคำสั่งของเพื่อนไปให้ host */
  if(!window.coRoom)return;
  var _toast=window.toast;
@@ -758,41 +765,172 @@ function coLeave(){if(!confirm('ออกจากห้อง?'))return;try{sav
   else if(m.k=='tk'){var L=S.lot;if(L&&L.open&&!L.tk[m.i]&&S.cash>=150){S.cash-=150;L.tk[m.i]=2}}
  });
 })();
-(function(){ /* หน้าเลือกห้อง */
+
+(function(){ /* ===== เซิร์ฟเวอร์ แชท ไมค์ ===== */
  if(!window.coRoom)return;
- var h=location.hash.match(/r=([A-Za-z0-9]{3,8})/),pre=h?h[1].toUpperCase():'';
- var nick=''; try{nick=localStorage.getItem('kt_nick')||''}catch(e){}
- var d=document.createElement('div');d.id='lobby';
- d.style.cssText='position:fixed;inset:0;z-index:50;background:#10142bf2;display:flex;align-items:center;justify-content:center;padding:16px;touch-action:pan-y';
- var inp='style="touch-action:auto;user-select:text;-webkit-user-select:text"';
- d.innerHTML='<div id="lbBox" style="background:linear-gradient(180deg,#242b66,#10153a);border:1px solid #ffd16655;border-radius:18px;padding:16px;max-width:380px;width:100%;max-height:92%;overflow:auto;touch-action:pan-y">'
- +'<h2 style="margin:0 0 4px">🦐 เล่นด้วยกัน</h2><small>เล่นร้านเดียวกัน ช่วยกันทำทุกอย่าง เจ้าของห้องคือคนที่สร้างห้อง</small>'
- +'<div style="margin-top:10px;font-size:13px">ชื่อเล่นของคุณ</div><input id="lbNick" maxlength="10" placeholder="เช่น ใจ" value="'+nick.replace(/"/g,'')+'" '+inp+'>'
- +'<button class=b id="lbMk">สร้างห้องใหม่ (ใช้ร้านของฉัน)</button>'
- +'<div style="margin-top:10px;font-size:13px">หรือใส่รหัสห้องของเพื่อน</div><input id="lbCode" maxlength="8" placeholder="รหัสห้อง" value="'+pre+'" '+inp+'>'
- +'<button class=b id="lbJn">เข้าห้องเพื่อน</button>'
- +'<button class=b id="lbSolo" style="background:#555!important;color:#fff!important">เล่นคนเดียว</button>'
- +'<div id="lbMsg" style="margin-top:8px;font-size:13px;color:#ffd166;min-height:18px"></div></div>';
- document.body.appendChild(d);
- var $$=function(i){return document.getElementById(i)},msg=function(t){var e=$$('lbMsg');if(e)e.textContent=t},rm=function(){var e=$$('lobby');if(e)e.remove()};
- var getNick=function(){var n=($$('lbNick').value||'').trim().slice(0,10)||('ผู้เล่น'+Math.floor(Math.random()*90+10));try{localStorage.setItem('kt_nick',n)}catch(e){}return n};
- var chars='ABCDEFGHJKMNPQRSTUVWXYZ23456789',mk=function(){var s='';for(var i=0;i<5;i++)s+=chars.charAt(Math.floor(Math.random()*chars.length));return s};
- $$('lbMk').onclick=function(){msg('กำลังสร้างห้อง...');coStart('create',mk(),getNick())};
- $$('lbJn').onclick=function(){var c=($$('lbCode').value||'').trim().toUpperCase();if(c.length<3){msg('ใส่รหัสห้องก่อนนะ');return}msg('กำลังเชื่อมต่อ...');coStart('join',c,getNick())};
- $$('lbSolo').onclick=rm;
- coRoom.onStatus(function(s,c){
-  if(!$$('lobby')){if(s=='reconnect')_t('กำลังเชื่อมต่อใหม่...');return}
-  if(s=='hosting'){
-   var l=location.origin+location.pathname+'#r='+c;
-   $$('lbBox').innerHTML='<h2 style="margin:0 0 6px">ห้องพร้อมแล้ว!</h2><div style="font-size:13px">รหัสห้อง</div><div style="font-size:34px;font-weight:700;letter-spacing:4px;color:#ffd166">'+c+'</div><small style="user-select:text;-webkit-user-select:text;word-break:break-all">'+l+'</small><button class=b id="lbCp">คัดลอกลิงก์ชวนเพื่อน</button><button class=b id="lbGo">เข้าเกม</button>';
-   $$('lbCp').onclick=coCopy;$$('lbGo').onclick=rm}
-  else if(s=='joined'){rm()}
-  else if(s=='notfound')msg('ไม่พบห้องนี้ เช็กรหัสอีกครั้ง หรือให้เพื่อนสร้างห้องก่อน');
-  else if(s=='timeout')msg('เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง (ลองใช้ Wi-Fi เดียวกัน)');
-  else if(s=='nopeer')msg('โหลดระบบเชื่อมต่อไม่ได้ เช็กอินเทอร์เน็ตแล้วรีเฟรชหน้า');
-  else if(s=='error')msg('สร้างห้องไม่สำเร็จ ลองใหม่อีกครั้ง');
+ window.LOBBY=1;
+ var $$=function(i){return document.getElementById(i)};
+ var PUB=[['pub1','เซิร์ฟรวม 1'],['pub2','เซิร์ฟรวม 2'],['pub3','เซิร์ฟรวม 3']];
+ var nick='';try{nick=localStorage.getItem('kt_nick')||''}catch(e){}
+ var my={};try{my=JSON.parse(localStorage.getItem('kt_my')||'{}')||{}}catch(e){}
+ var FDB=null,uid=Math.random().toString(36).slice(2,10),ov,box,pend=(location.hash.match(/s=([A-Za-z0-9]{3,10})/)||[])[1]||'';
+ function saveMy(){try{localStorage.setItem('kt_my',JSON.stringify(my))}catch(e){}}
+ function db(){if(FDB)return FDB;try{var c=window.FB_CONFIG;if(window.firebase&&c&&c.databaseURL&&c.databaseURL.indexOf('YOUR')<0){if(!firebase.apps.length)firebase.initializeApp(c);FDB=firebase.database()}}catch(e){}return FDB}
+ function sha(s){try{return crypto.subtle.digest('SHA-256',new TextEncoder().encode('kayaks|'+s)).then(function(b){return Array.prototype.map.call(new Uint8Array(b),function(x){return('0'+x.toString(16)).slice(-2)}).join('')})}catch(e){return Promise.reject(e)}}
+ var CH='abcdefghjkmnpqrstuvwxyz23456789';function rid(n){var s='';for(var i=0;i<n;i++)s+=CH.charAt(Math.floor(Math.random()*CH.length));return s}
+ function getNick(){var e=$$('lbNick');var n=e?(e.value||'').trim().slice(0,10):nick;if(!n)n=nick||('ผู้เล่น'+Math.floor(Math.random()*90+10));nick=n;try{localStorage.setItem('kt_nick',n)}catch(x){}return n}
+ ov=document.createElement('div');ov.id='lobby';
+ ov.style.cssText='position:fixed;inset:0;z-index:50;background:#10142bf5;display:flex;align-items:center;justify-content:center;padding:12px;touch-action:pan-y';
+ ov.innerHTML='<div id="lbBox" style="background:linear-gradient(180deg,#242b66,#10153a);border:1px solid #ffd16655;border-radius:18px;padding:14px;max-width:420px;width:100%;max-height:94%;overflow:auto;touch-action:pan-y"></div>';
+ document.body.appendChild(ov);box=$$('lbBox');
+ var INP='style="touch-action:auto;user-select:text;-webkit-user-select:text"';
+ function rmOv(){var e=$$('lobby');if(e)e.remove()}
+ function load(t){box.innerHTML='<h2 style="margin:0">🦐 '+hxs(t)+'</h2><div style="margin-top:8px;font-size:13px;color:#ffd166" id="lbMsg"></div>'}
+ function head(){return'<h2 style="margin:0 0 4px">🦐 เลือกเซิร์ฟเวอร์</h2><small>ร้านถูกเซฟบนคลาวด์ เข้ามาเล่นได้ทุกเมื่อ แม้เจ้าของไม่อยู่</small><div style="margin-top:8px;font-size:13px">ชื่อเล่นของคุณ</div><input id="lbNick" maxlength="10" placeholder="เช่น ใจ" value="'+hxs(nick)+'" '+INP+'>'}
+ function err(t){var e=$$('lbMsg');if(e)e.textContent=t}
+ async function renderMain(msg){
+  var d=db();
+  if(!d){box.innerHTML=head()+'<div style="margin:10px 0;padding:8px;border:1px solid #ff6b6b;border-radius:10px;font-size:13px">ยังไม่ได้ตั้งค่าฐานข้อมูล (ไฟล์ config.js) จึงเข้าเซิร์ฟเวอร์ไม่ได้ เล่นคนเดียวได้ตามปกติ</div><button class=b data-a="solo">เล่นคนเดียว</button>';return}
+  box.innerHTML=head()+'<div style="margin-top:10px;font-size:13px;color:#ffd166">กำลังโหลดรายการเซิร์ฟเวอร์...</div>';
+  var nm=($$('lbNick')||{}).value;
+  try{
+   await Promise.all(PUB.map(function(p){return d.ref('meta/'+p[0]).once('value').then(function(s){if(!s.exists())return d.ref('meta/'+p[0]).set({n:p[1],pw:'',pub:1,t:1})})}));
+   var r=await Promise.all([d.ref('meta').orderByChild('t').limitToLast(40).once('value'),d.ref('online').once('value')]);
+   var oc=r[1].val()||{},cnt=function(id){return oc[id]?Object.keys(oc[id]).length:0},list=[];
+   r[0].forEach(function(s){var v=s.val();if(v&&!v.pub)list.unshift([s.key,v])});
+   var h=head()+(msg?'<div style="margin-top:6px;font-size:13px;color:#ffd166">'+hxs(msg)+'</div>':'')
+   +'<div style="margin:12px 0 4px;font-size:13px;color:#ffd166">🌐 เซิร์ฟรวม (เข้าได้ทุกคน)</div>';
+   PUB.forEach(function(p){h+='<button class=b data-a="j" data-id="'+p[0]+'">'+p[1]+' • 👥 '+cnt(p[0])+'</button>'});
+   var mine=Object.keys(my).filter(function(k){return!my[k].pub});
+   if(mine.length){h+='<div style="margin:12px 0 4px;font-size:13px;color:#ffd166">⭐ เซิร์ฟของฉัน</div>';
+    mine.forEach(function(k){h+='<div style="display:flex;gap:6px;align-items:center"><button class=b style="flex:1" data-a="j" data-id="'+k+'">'+(my[k].pwh?'🔒 ':'')+hxs(my[k].n)+' • 👥 '+cnt(k)+'</button>'+(my[k].key?'<button class=b data-a="del" data-id="'+k+'" style="background:#7a2a2a!important;color:#fff!important">ลบ</button>':'')+'</div>'})}
+   var others=list.filter(function(x){return!my[x[0]]});
+   if(others.length){h+='<div style="margin:12px 0 4px;font-size:13px;color:#ffd166">🔒 เซิร์ฟส่วนตัวของคนอื่น (ต้องมีรหัสผ่าน)</div>';
+    others.forEach(function(x){h+='<button class=b data-a="'+(x[1].pw?'jp':'j')+'" data-id="'+x[0]+'">'+(x[1].pw?'🔒 ':'🌐 ')+hxs(x[1].n)+' • โดย '+hxs(x[1].by||'?')+' • 👥 '+cnt(x[0])+'</button>'})}
+   h+='<div style="margin:12px 0 4px"></div><button class=b data-a="new">+ สร้างเซิร์ฟส่วนตัวของฉัน</button><button class=b data-a="solo" style="background:#555!important;color:#fff!important">เล่นคนเดียว</button>';
+   box.innerHTML=h;var e=$$('lbNick');if(e&&nm)e.value=nm;
+   if(pend){var p=pend;pend='';var m=list.filter(function(x){return x[0]==p})[0];if(my[p]||PUB.some(function(q){return q[0]==p}))joinServer(p);else if(m)renderPw(p,m[1].n)}
+  }catch(e){box.innerHTML=head()+'<div style="margin:10px 0;color:#ff9b9b;font-size:13px">โหลดไม่ได้ เช็กอินเทอร์เน็ตหรือการตั้งค่าฐานข้อมูล</div><button class=b data-a="back">ลองใหม่</button><button class=b data-a="solo" style="background:#555!important;color:#fff!important">เล่นคนเดียว</button>'}
+ }
+ function renderPw(id,name,msg){box.innerHTML='<h2 style="margin:0 0 6px">🔒 '+hxs(name||'เซิร์ฟส่วนตัว')+'</h2><div style="font-size:13px">ใส่รหัสผ่านที่เจ้าของเซิร์ฟให้ไว้</div><input id="lbPw" type="password" placeholder="รหัสผ่าน" '+INP+'><div id="lbMsg" style="margin-top:6px;font-size:13px;color:#ffd166">'+hxs(msg||'')+'</div><button class=b data-a="pwgo" data-id="'+id+'">เข้า</button><button class=b data-a="back" style="background:#555!important;color:#fff!important">ย้อนกลับ</button>'}
+ function renderNew(msg){box.innerHTML='<h2 style="margin:0 0 6px">+ สร้างเซิร์ฟส่วนตัว</h2><div style="font-size:13px">ชื่อเซิร์ฟ</div><input id="lbSn" maxlength="18" placeholder="เช่น ร้านกุ้งแก๊งเรา" '+INP+'><div style="font-size:13px;margin-top:8px">รหัสผ่าน (ปล่อยว่าง = ใครก็เข้าได้)</div><input id="lbSp" maxlength="20" placeholder="ตั้งรหัสผ่าน" '+INP+'><div id="lbMsg" style="margin-top:6px;font-size:13px;color:#ffd166">'+hxs(msg||'')+'</div><button class=b data-a="mk">สร้างเลย</button><button class=b data-a="back" style="background:#555!important;color:#fff!important">ย้อนกลับ</button>'}
+ async function createServer(){
+  var n=($$('lbSn').value||'').trim().slice(0,18),p=($$('lbSp').value||'').trim();
+  if(n.length<2){err('ตั้งชื่อเซิร์ฟก่อนนะ (อย่างน้อย 2 ตัวอักษร)');return}
+  var d=db();getNick();load('กำลังสร้างเซิร์ฟ...');
+  try{var id,tries=0;do{id=rid(6);tries++}while(tries<5&&(await d.ref('meta/'+id).once('value')).exists());
+   var key=rid(10)+rid(10),ok=await sha(key),pwh=p?await sha(p):'';
+   await d.ref('meta/'+id).set({n:n,pw:pwh,pub:0,t:Date.now(),by:nick,ok:ok});
+   my[id]={n:n,pwh:pwh,key:key,pub:0};saveMy();joinServer(id)
+  }catch(e){renderNew('สร้างไม่สำเร็จ ลองใหม่อีกครั้ง')}
+ }
+ async function delServer(id){
+  if(!confirm('ลบเซิร์ฟ "'+(my[id]&&my[id].n)+'" ถาวร? ร้านและข้อมูลทั้งหมดจะหาย'))return;
+  var d=db();try{var m=(await d.ref('meta/'+id).once('value')).val();
+   if(m&&m.ok&&(await sha(my[id].key))!==m.ok){renderMain('คุณไม่ใช่เจ้าของเซิร์ฟนี้');return}
+   await Promise.all(['meta','world','chat','online'].map(function(k){return d.ref(k+'/'+id).remove()}));
+   delete my[id];saveMy();renderMain('ลบเซิร์ฟแล้ว')}catch(e){renderMain('ลบไม่สำเร็จ')}
+ }
+ async function joinServer(id,pw){
+  var d=db();getNick();load('กำลังเข้าเซิร์ฟ...');
+  try{var m=(await d.ref('meta/'+id).once('value')).val();
+   if(!m){delete my[id];saveMy();renderMain('ไม่พบเซิร์ฟนี้ (อาจถูกลบแล้ว)');return}
+   var pwh='';if(m.pw){pwh=pw?await sha(pw):(my[id]&&my[id].pwh)||'';
+    if(pwh!==m.pw){renderPw(id,m.n,pw?'รหัสผ่านไม่ถูกต้อง':'');return}}
+   if(!m.pub){my[id]=Object.assign(my[id]||{},{n:m.n,pwh:pwh,pub:0});saveMy()}
+   enter(id,m,pwh)
+  }catch(e){renderMain('เข้าไม่ได้ ลองใหม่อีกครั้ง')}
+ }
+ box.onclick=function(e){var t=e.target.closest?e.target.closest('[data-a]'):null;if(!t)return;var a=t.getAttribute('data-a'),id=t.getAttribute('data-id');
+  if(a=='solo'){window.LOBBY=0;rmOv()}
+  else if(a=='back')renderMain();
+  else if(a=='j')joinServer(id);
+  else if(a=='jp'){getNick();renderPw(id,t.textContent.replace(/^🔒\s*/,'').split(' • ')[0])}
+  else if(a=='pwgo'){var p=$$('lbPw').value;if(!p){err('ใส่รหัสผ่านก่อนนะ');return}joinServer(id,p)}
+  else if(a=='new'){getNick();renderNew()}
+  else if(a=='mk')createServer();
+  else if(a=='del')delServer(id)};
+ /* ----- เข้าเซิร์ฟ ----- */
+ function enter(id,m,pwh){
+  window.SRV={id:id,name:m.n,pwh:pwh};window.SRV_READY=false;window.NICK=nick;
+  try{history.replaceState(null,'','#s='+id)}catch(e){}
+  var d=db(),me=d.ref('online/'+id+'/'+uid);me.set({n:nick,t:Date.now()});try{me.onDisconnect().remove()}catch(e){}
+  load('กำลังเชื่อมต่อ...');
+  coStart('auto',id+'-'+(pwh?pwh.slice(0,10):'open'),nick);
+  startChat();
+ }
+ async function loadWorld(){
+  var d=db(),v=null;
+  try{v=(await d.ref('world/'+SRV.id).once('value')).val()}catch(e){}
+  var st=null;try{if(v&&v.j)st=JSON.parse(v.j)}catch(e){}
+  if(st&&st.name){S=Object.assign(DEF(),st)}else{S=DEF();S.name=SRV.name}
+  S.tu=99;S.tut=99;
+  C=[];Q=[];D=[];FQ=[];T=[];SO=[];LT=[];OR=[];A={f:0,g:0,c:0,d:0,ft:0,fg:0,fs:0};TM=0;
+  start();coStarted=1;
+  if(S.closed){if(S.sm){$('mc').innerHTML=S.sm;$('md').style.display='flex'}else S.closed=false}
+ }
+ function ready(){if(window.SRV_READY)return;window.SRV_READY=true;window.LOBBY=0;rmOv();chatUI();toast('เข้าเซิร์ฟ '+SRV.name+' แล้ว 🎉')}
+ window.coReady=ready;
+ window.coSaveWorld=function(){if(!window.SRV||!window.SRV_READY||window.CL||!S.name)return;try{db().ref('world/'+SRV.id).set({v:Date.now(),j:JSON.stringify(S)})}catch(e){}};
+ setInterval(window.coSaveWorld,4000);
+ addEventListener('pagehide',window.coSaveWorld);
+ document.addEventListener('visibilitychange',function(){if(document.hidden)window.coSaveWorld()});
+ coRoom.onStatus(function(s){
+  if(!window.SRV)return;
+  if(s=='hosting'){if(!window.SRV_READY)loadWorld().then(ready).catch(function(){err('โหลดร้านไม่สำเร็จ')})}
+  else if(s=='notfound'||s=='timeout'||s=='error'||s=='nopeer'){if($$('lobby'))renderMain('เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง (ลองใช้ Wi-Fi)')}
+  else if(s=='reconnect'&&window.SRV_READY)toast('กำลังเชื่อมต่อใหม่...');
  });
- function _t(m){if(window.toast)toast(m)}
+ /* ----- แชท ----- */
+ var chatRef=null,unread=0,panel=null,btn=null,joinTs=Date.now(),vOn=false,vMute=false,vStream=null,vCalls={},vAud={};
+ function startChat(){
+  var d=db();chatRef=d.ref('chat/'+SRV.id);
+  chatRef.limitToLast(60).on('child_added',function(s){var v=s.val();if(!v)return;addMsg(v)})
+ }
+ function addMsg(v){
+  var box2=$$('chMsgs');var mine=v.n===window.NICK;
+  if(box2){var r=document.createElement('div');r.style.cssText='margin:3px 0;font-size:13px;user-select:text;-webkit-user-select:text;word-break:break-word';
+   var b=document.createElement('b');b.style.color=mine?'#ffd166':'#7fd6ff';b.textContent=(v.n||'?')+' ';var t=document.createElement('span');t.textContent=v.t||'';r.appendChild(b);r.appendChild(t);box2.appendChild(r);
+   while(box2.children.length>80)box2.removeChild(box2.firstChild);box2.scrollTop=box2.scrollHeight}
+  if(panel&&panel.style.display!='flex'&&(v.ts||Date.now())>joinTs&&!mine){unread++;var bd=$$('chBd');if(bd){bd.textContent=unread;bd.style.display='block'}if(window.toast)toast('💬 '+(v.n||'?')+': '+String(v.t||'').slice(0,40))}
+ }
+ function sendChat(){var i=$$('chIn');var t=(i.value||'').trim().slice(0,200);if(!t||!chatRef)return;i.value='';
+  chatRef.push({n:window.NICK||'ผู้เล่น',t:t,ts:firebase.database.ServerValue.TIMESTAMP})}
+ function chatUI(){
+  if(panel)return;
+  var bar='calc(env(safe-area-inset-bottom,0px) + var(--bh,64px)';
+  btn=document.createElement('button');btn.id='chBtn';btn.innerHTML='💬<span id="chBd" style="display:none;position:absolute;top:-4px;right:-4px;background:#ff4d6d;color:#fff;border-radius:10px;font-size:11px;padding:1px 5px"></span>';
+  btn.style.cssText='position:fixed;right:8px;bottom:'+bar+' + 10px);z-index:6;width:46px;height:46px;border-radius:23px;border:1px solid #ffd16688;background:#1b2150ee;color:#fff;font-size:22px;touch-action:manipulation';
+  panel=document.createElement('div');panel.id='chP';
+  panel.style.cssText='position:fixed;left:6px;right:6px;bottom:'+bar+' + 4px);height:min(52%,360px);z-index:7;background:#151a3cf7;border:1px solid #ffd16688;border-radius:16px;padding:8px;display:none;flex-direction:column;gap:6px;touch-action:auto';
+  panel.innerHTML='<div style="display:flex;align-items:center;gap:6px"><b style="flex:1;font-size:14px">💬 แชท • '+hxs(SRV.name)+'</b><button id="chMic" style="padding:6px 10px;border-radius:10px;border:0;background:#333;color:#fff">🎤 ปิด</button><button id="chSp" style="padding:6px 10px;border-radius:10px;border:0;background:#333;color:#fff">🔊</button><button id="chX" style="padding:6px 10px;border-radius:10px;border:0;background:#333;color:#fff">✕</button></div><div id="chMsgs" style="flex:1;overflow:auto;touch-action:pan-y;background:#0006;border-radius:10px;padding:6px"></div><div style="display:flex;gap:6px"><input id="chIn" maxlength="200" placeholder="พิมพ์ข้อความ..." style="flex:1;touch-action:auto;user-select:text;-webkit-user-select:text"><button id="chSend" style="padding:8px 14px;border-radius:10px;border:0;background:#ffb703;color:#10142b;font-weight:700">ส่ง</button></div>';
+  document.body.appendChild(btn);document.body.appendChild(panel);
+  btn.onclick=function(){var o=panel.style.display=='flex';panel.style.display=o?'none':'flex';if(!o){unread=0;$$('chBd').style.display='none';var m=$$('chMsgs');m.scrollTop=m.scrollHeight}};
+  $$('chX').onclick=function(){panel.style.display='none'};
+  $$('chSend').onclick=sendChat;$$('chIn').onkeydown=function(e){if(e.key=='Enter')sendChat()};
+  $$('chMic').onclick=voiceToggle;
+  $$('chSp').onclick=function(){vMute=!vMute;this.textContent=vMute?'🔇':'🔊';for(var k in vAud)vAud[k].muted=vMute};
+  /* ใส่ข้อความเก่าที่ยังไม่ได้วาด */
+  if(chatRef)chatRef.limitToLast(60).once('value').then(function(s){var m=$$('chMsgs');if(m)m.innerHTML='';s.forEach(function(x){addMsgPlain(x.val())})})
+ }
+ function addMsgPlain(v){if(!v)return;var o=joinTs;joinTs=Infinity;addMsg(v);joinTs=o}
+ /* ----- ไมค์ (WebRTC ผ่าน PeerJS) ----- */
+ function hook(c){c.on('stream',function(s){attach(c.peer,s)});c.on('close',function(){drop(c.peer)});c.on('error',function(){drop(c.peer)})}
+ function attach(id,s){drop(id,1);var a=document.createElement('audio');a.autoplay=true;a.setAttribute('playsinline','');a.muted=vMute;a.srcObject=s;a.style.display='none';document.body.appendChild(a);vAud[id]=a;try{a.play()}catch(e){}}
+ function drop(id,keep){var a=vAud[id];if(a){try{a.srcObject=null;a.remove()}catch(e){}delete vAud[id]}if(!keep)delete vCalls[id]}
+ window.coCall=function(c){try{c.answer(vOn?vStream:undefined);hook(c)}catch(e){}};
+ function callAll(list){var p=coRoom.peer&&coRoom.peer();if(!p||!p.call||!vStream)return;
+  (list||coRoom.peers||[]).forEach(function(x){if(x.isMe||vCalls[x.peer])return;try{var c=p.call(x.peer,vStream);vCalls[x.peer]=c;hook(c)}catch(e){}})}
+ coRoom.onPeers(function(c){if(vOn)callAll(c.peers)});
+ async function voiceToggle(){
+  var b=$$('chMic');
+  if(vOn){vOn=false;try{vStream.getTracks().forEach(function(t){t.stop()})}catch(e){}vStream=null;for(var k in vCalls){try{vCalls[k].close()}catch(e){}}vCalls={};b.textContent='🎤 ปิด';b.style.background='#333';return}
+  try{vStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}})}
+  catch(e){toast('เปิดไมค์ไม่ได้ ต้องอนุญาตให้เว็บใช้ไมค์');return}
+  vOn=true;b.textContent='🎤 เปิด';b.style.background='#1f8f4a';callAll();
+ }
+ if(pend&&!db()){pend=''}
+ renderMain();
 })();
 
 </script></body></html>
